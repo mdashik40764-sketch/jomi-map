@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<title>Jomi Map - জমি মাপ</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,Arial,sans-serif}
+html,body{height:100%;background:#0b1220;color:#e2e8f0;overflow:hidden}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;padding-top:env(safe-area-inset-top,0px)}
+#mapWrap{position:relative;flex:0 0 44%;min-height:200px}
+#map{position:absolute;inset:0;background:#0f1a2e}
+#map canvas{width:100%;height:100%;display:block}
+.top{position:absolute;top:10px;left:10px;right:10px;z-index:1000;display:flex;gap:8px}
+.chip{border:0;background:rgba(15,23,42,.88);color:#e2e8f0;padding:8px 13px;border-radius:999px;font-weight:700;font-size:13px;backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.chip.on{background:#16a34a;color:#fff}
+.gps{position:absolute;left:10px;bottom:22px;z-index:1000;background:rgba(15,23,42,.88);padding:6px 11px;border-radius:999px;font-size:12px;font-weight:600}
+.sheet{flex:1;min-height:0;overflow-y:auto;background:#111c33;border-radius:20px 20px 0 0;margin-top:-14px;position:relative;z-index:1001;padding:16px 14px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 20px rgba(0,0,0,.4)}
+.lbl{font-size:12px;color:#94a3b8;letter-spacing:.3px}
+.big{font-size:38px;font-weight:800;color:#4ade80;line-height:1.15}
+.big small{font-size:18px;font-weight:700;color:#86efac}
+.err{font-size:12px;color:#94a3b8;margin-top:2px}
+.warn{font-size:12.5px;margin-top:8px;padding:8px 10px;border-radius:10px;background:#422006;color:#fde68a;display:none}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.tile{background:#0b1220;border-radius:12px;padding:9px 10px;text-align:center;font-size:12px;color:#94a3b8}
+.tile b{display:block;font-size:19px;color:#facc15;margin-top:2px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:14px;background:#0b1220;padding:4px;border-radius:12px}
+.seg button{background:transparent;color:#94a3b8;padding:10px 6px;font-size:13px}
+.seg button.on{background:#1e3a5f;color:#fff}
+.hint{font-size:12.5px;color:#94a3b8;margin-top:10px;line-height:1.6}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+button{border:0;border-radius:12px;padding:13px 6px;font-weight:800;font-size:14.5px;color:#fff;cursor:pointer}
+button:active{opacity:.8}
+.g{background:#16a34a}.o{background:#d97706}.r{background:#dc2626}.s{background:#334155}.b{background:#2563eb}
+.sides{font-size:13px;line-height:1.85;margin-top:12px;color:#cbd5e1}
+select{width:100%;margin-top:12px;padding:10px;border-radius:10px;background:#0b1220;color:#e2e8f0;border:1px solid #334155;font-size:13px}
+.saved{margin-top:12px}
+.item{display:flex;align-items:center;gap:8px;background:#0b1220;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px}
+.item span{flex:1}
+.item button{padding:6px 10px;font-size:12px;border-radius:8px}
+.note{font-size:11px;color:#64748b;text-align:center;margin-top:12px;line-height:1.6}
+.sl{background:rgba(15,23,42,.9);color:#fff;border:1px solid #22c55e;border-radius:6px;padding:1px 5px;font-size:11px;font-weight:700;white-space:nowrap;width:auto!important;height:auto!important}
+</style>
+</head>
+<body>
+<div id="mapWrap">
+<div id="map"></div>
+<div class="top">
+<button class="chip on" id="bN" onclick="setBase('n')">🗺️ সাধারণ</button>
+<button class="chip" id="bS" onclick="setBase('s')">🛰️ স্যাটেলাইট</button>
+<button class="chip" onclick="locateMe()">📍 আমার অবস্থান</button>
+</div>
+<div class="gps" id="gps">📡 GPS: Start চাপলে চালু হবে</div>
+</div>
+
+<div class="sheet">
+<div class="lbl">মোট জমি</div>
+<div class="big" id="main">০.০০ <small>শতাংশ</small></div>
+<div class="err" id="err">কমপক্ষে ৩টা কোনা লাগবে</div>
+<div class="warn" id="warn"></div>
+<div class="grid">
+<div class="tile">কাঠা<b id="katha">০</b></div>
+<div class="tile">বিঘা<b id="bigha">০</b></div>
+<div class="tile">একর<b id="acre">০</b></div>
+<div class="tile">বর্গফুট<b id="sqft">০</b></div>
+<div class="tile">বর্গমিটার<b id="sqm">০</b></div>
+<div class="tile">পরিসীমা (মিটার)<b id="perM">০</b></div>
+<div class="tile">পরিসীমা (ফুট)<b id="perFt">০</b></div>
+<div class="tile">পরিসীমা (হাত)<b id="perHat">০</b></div>
+</div>
+
+<div class="seg">
+<button id="mC" class="on" onclick="setMode('corner')">📍 কোনা মোড (সবচেয়ে সঠিক)</button>
+<button id="mW" onclick="setMode('walk')">🚶 হাঁটা মোড</button>
+</div>
+<div class="hint" id="hint"></div>
+
+<div class="row">
+<button class="g" id="startBtn" onclick="startTrack()">▶ শুরু</button>
+<button class="o" id="midBtn" onclick="midAction()">📍 কোনা যোগ</button>
+<button class="r" onclick="finish()">⏹ শেষ</button>
+</div>
+<div class="row">
+<button class="s" onclick="undoLast()">↩️ Undo</button>
+<button class="s" onclick="clearAll()">🗑️ মুছুন</button>
+<button class="s" onclick="saveCur()">💾 সেভ</button>
+</div>
+<div class="row" style="grid-template-columns:1fr 1fr">
+<button class="b" onclick="shareResult()">📤 শেয়ার</button>
+<button class="s" onclick="toggleSaved()">📂 সেভ করা মাপ</button>
+</div>
+
+<div class="saved" id="saved" style="display:none"></div>
+<div class="sides" id="sides"></div>
+
+<select id="unitSel" onchange="setUnit(this.value)">
+<option value="std">১ বিঘা = ২০ কাঠা = ১৪,৪০০ বর্গফুট (১ কাঠা = ৭২০ বর্গফুট)</option>
+<option value="gov">১ বিঘা = ৩৩ শতাংশ (সরকারি হিসাব)</option>
+</select>
+<p class="note">GPS-এর মাপ আনুমানিক। জমি রেজিস্ট্রি, ভাগ-বাটোয়ারা বা মামলার কাজে সরকারি সার্ভেয়ারের মাপই চূড়ান্ত। ম্যাপ দেখতে নেট লাগে, তবে GPS ও হিসাব নেট ছাড়াই চলে।</p>
+</div>
+
+<script>
+var $=function(i){return document.getElementById(i)};
+var pts=[],mode='corner',tracking=false,paused=false,watchId=null,cur=null,buf=[],busy=false,wake=null,unit='std';
+var hasMap=typeof L!=='undefined',map,base={},layer,meMarker,meCircle,cv;
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function bn(n,d){d=d||0;try{return n.toLocaleString('bn-BD',{minimumFractionDigits:d,maximumFractionDigits:d})}catch(e){return n.toFixed(d)}}
+function speak(t){try{var u=new SpeechSynthesisUtterance(t);u.lang='bn-BD';speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
+function buzz(){try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}}
+
+/* ---------- ম্যাপ ---------- */
+if(hasMap){
+ map=L.map('map',{zoomControl:false}).setView([23.8103,90.4125],16);
+ base.n=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'});
+ base.s=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'});
+ base.n.addTo(map);layer=L.layerGroup().addTo(map);
+}else{cv=document.createElement('canvas');$('map').appendChild(cv);window.addEventListener('resize',draw)}
+function setBase(t){
+ if(!hasMap)return;
+ map.removeLayer(base[t==='s'?'n':'s']);base[t].addTo(map);
+ $('bS').classList.toggle('on',t==='s');$('bN').classList.toggle('on',t==='n')}
+function locateMe(){
+ if(!navigator.geolocation){alert('এই ফোনে GPS নাই');return}
+ navigator.geolocation.getCurrentPosition(function(p){
+  setCur(p);if(hasMap)map.setView([p.coords.latitude,p.coords.longitude],19);draw()},onErr,{enableHighAccuracy:true,timeout:15000})}
+
+/* ---------- হিসাবের মূল অংশ ---------- */
+// স্থানীয় সমতলে (মিটার) রূপান্তর: WGS84 অনুযায়ী প্রতি ডিগ্রির দৈর্ঘ্য, জমির কেন্দ্র ধরে
+function proj(l){
+ var la=0,lo=0,i;for(i=0;i<l.length;i++){la+=l[i][0];lo+=l[i][1]}la/=l.length;lo/=l.length;
+ var r=la*Math.PI/180,
+ mLat=111132.92-559.82*Math.cos(2*r)+1.175*Math.cos(4*r),
+ mLng=111412.84*Math.cos(r)-93.5*Math.cos(3*r);
+ return l.map(function(p){return[(p[1]-lo)*mLng,(p[0]-la)*mLat]})}
+function ccw(a,b,c){return(c[1]-a[1])*(b[0]-a[0])>(b[1]-a[1])*(c[0]-a[0])}
+function inter(a,b,c,d){return ccw(a,c,d)!==ccw(b,c,d)&&ccw(a,b,c)!==ccw(a,b,d)}
+function crosses(xy){var n=xy.length,i,j;
+ for(i=0;i<n;i++)for(j=i+2;j<n;j++){if(i===0&&j===n-1)continue;
+  if(inter(xy[i],xy[(i+1)%n],xy[j],xy[(j+1)%n]))return true}return false}
+function measure(){
+ var n=pts.length;if(n<3)return null;
+ var xy=proj(pts),a=0,per=0,sides=[],acc=0,i,j,d;
+ for(i=0;i<n;i++){j=(i+1)%n;
+  a+=xy[i][0]*xy[j][1]-xy[j][0]*xy[i][1];
+  d=Math.hypot(xy[j][0]-xy[i][0],xy[j][1]-xy[i][1]);per+=d;sides.push(d);acc+=pts[i][2]||0}
+ acc/=n;
+ return{a:Math.abs(a)/2,per:per,sides:sides,acc:acc,err:per*acc,cross:crosses(xy)}}
+var FT=3.280839895,SQFT=10.76391042;
+function kSq(){return unit==='gov'?33*435.6/20:720}
+function render(){
+ var m=measure();
+ ['katha','bigha','acre','sqft','sqm','perM','perFt','perHat'].forEach(function(k){$(k).innerText='০'});
+ $('warn').style.display='none';
+ if(!m){
+  $('main').innerHTML='০.০০ <small>শতাংশ</small>';
+  $('err').innerText=pts.length?('এ পর্যন্ত '+bn(pts.length)+'টা কোনা, আরো '+bn(3-pts.length)+'টা লাগবে'):'কমপক্ষে ৩টা কোনা লাগবে';
+  $('sides').innerHTML='';draw();return}
+ var sq=m.a*SQFT,sh=sq/435.6,k=kSq();
+ $('main').innerHTML=bn(sh,2)+' <small>শতাংশ</small>';
+ $('err').innerText='GPS অনুযায়ী আনুমানিক ± '+bn(m.err*SQFT/435.6,2)+' শতাংশ';
+ $('katha').innerText=bn(sq/k,2);
+ $('bigha').innerText=bn(sq/(20*k),3);
+ $('acre').innerText=bn(sq/43560,4);
+ $('sqft').innerText=bn(Math.round(sq));
+ $('sqm').innerText=bn(Math.round(m.a));
+ $('perM').innerText=bn(m.per,1);
+ $('perFt').innerText=bn(Math.round(m.per*FT));
+ $('perHat').innerText=bn(m.per*FT/1.5,1);
+ var s='<b>প্রতি বাহুর মাপ:</b><br>';
+ m.sides.forEach(function(d,i){s+='বাহু '+bn(i+1)+': '+bn(d*FT,1)+' ফুট / '+bn(d*FT/1.5,1)+' হাত<br>'});
+ $('sides').innerHTML=s;
+ var w=[];
+ if(m.cross)w.push('⚠️ দাগ নিজেকে কেটেছে, তাই মাপ ভুল আসবে। Undo করে কোনাগুলো ক্রমানুযায়ী নিন।');
+ if(m.acc>12)w.push('📡 GPS সিগনাল দুর্বল ছিল (গড় ভুল '+bn(Math.round(m.acc))+' মিটার)। খোলা জায়গায় আবার নিলে ভালো হবে।');
+ if(w.length){$('warn').innerHTML=w.join('<br>');$('warn').style.display='block'}
+ draw()}
+
+/* ---------- আঁকা ---------- */
+function draw(){
+ if(hasMap){
+  layer.clearLayers();var n=pts.length,ll=pts.map(function(p){return[p[0],p[1]]}),i;
+  if(n>1)L.polyline(ll,{color:'#22c55e',weight:4}).addTo(layer);
+  if(n>2)L.polygon(ll,{color:'#22c55e',weight:3,fillColor:'#22c55e',fillOpacity:.3}).addTo(layer);
+  for(i=0;i<n;i++)L.circleMarker(ll[i],{radius:i?5:7,color:'#fff',weight:2,fillColor:i?'#22c55e':'#ef4444',fillOpacity:1}).addTo(layer);
+  var m=measure();
+  if(m&&n<=12)for(i=0;i<n;i++){var j=(i+1)%n;
+   L.marker([(ll[i][0]+ll[j][0])/2,(ll[i][1]+ll[j][1])/2],{interactive:false,icon:L.divIcon({className:'sl',html:bn(m.sides[i]*FT,0)+' ফুট'})}).addTo(layer)}
+  if(cur){
+   if(!meMarker){meMarker=L.circleMarker([cur[0],cur[1]],{radius:8,color:'#fff',weight:3,fillColor:'#2563eb',fillOpacity:1}).addTo(map);
+    meCircle=L.circle([cur[0],cur[1]],{radius:cur[2],color:'#2563eb',weight:1,fillOpacity:.1}).addTo(map)}
+   else{meMarker.setLatLng([cur[0],cur[1]]);meCircle.setLatLng([cur[0],cur[1]]);meCircle.setRadius(cur[2])}}
+  return}
+ // ম্যাপ লোড না হলে সাদামাটা ছক
+ var d=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;
+ var x=cv.getContext('2d');x.setTransform(d,0,0,d,0,0);
+ var all=pts.slice();if(cur)all.push(cur);if(!all.length)return;
+ var xy=proj(all),X=xy.map(function(p){return p[0]}),Y=xy.map(function(p){return p[1]}),
+ mx=Math.min.apply(0,X),my=Math.min.apply(0,Y),
+ s=Math.min((w-60)/Math.max(Math.max.apply(0,X)-mx,5),(h-60)/Math.max(Math.max.apply(0,Y)-my,5));
+ var P=function(p){return[30+(p[0]-mx)*s,h-30-(p[1]-my)*s]},q=xy.map(P),n=pts.length,i;
+ if(n){x.beginPath();for(i=0;i<n;i++)i?x.lineTo(q[i][0],q[i][1]):x.moveTo(q[i][0],q[i][1]);
+  if(n>2){x.closePath();x.globalAlpha=.3;x.fillStyle='#22c55e';x.fill();x.globalAlpha=1}
+  x.strokeStyle='#22c55e';x.lineWidth=3;x.stroke();
+  for(i=0;i<n;i++){x.beginPath();x.arc(q[i][0],q[i][1],i?4:6,0,7);x.fillStyle=i?'#22c55e':'#ef4444';x.fill()}}
+ if(cur){var c=q[q.length-1];x.beginPath();x.arc(c[0],c[1],7,0,7);x.fillStyle='#2563eb';x.fill()}}
+
+/* ---------- GPS ---------- */
+function setCur(p){
+ var c=p.coords,acc=c.accuracy;cur=[c.latitude,c.longitude,acc];
+ buf.push({la:c.latitude,lo:c.longitude,acc:acc,t:Date.now()});if(buf.length>40)buf.shift();
+ var sig=acc<8?'🟢 সিগনাল ভালো':acc<20?'🟡 সিগনাল মোটামুটি':'🔴 সিগনাল খারাপ, একটু দাঁড়ান';
+ $('gps').innerText='📡 '+sig+' | ±'+bn(Math.round(acc))+' মিটার'}
+function onErr(e){
+ $('gps').innerText=e&&e.code===1?'❌ Location অনুমতি দেওয়া হয় নাই':'❌ GPS সমস্যা: Location অন করেন'}
+function onPos(p){
+ setCur(p);
+ if(tracking&&mode==='walk'&&!paused&&cur[2]<=20){
+  var last=pts[pts.length-1];
+  if(!last||dist(last,cur)>=3){pts.push(cur.slice());render();return}}
+ draw()}
+function dist(a,b){var xy=proj([a,b]);return Math.hypot(xy[1][0]-xy[0][0],xy[1][1]-xy[0][1])}
+
+/* ---------- নিয়ন্ত্রণ ---------- */
+function setMode(m){
+ if(tracking&&pts.length&&!confirm('মোড বদলালে আগের মাপ মুছে যাবে। বদলাবো?'))return;
+ mode=m;$('mC').classList.toggle('on',m==='corner');$('mW').classList.toggle('on',m==='walk');
+ if(pts.length)clearAll(false);hint()}
+function hint(){
+ $('midBtn').innerText=mode==='corner'?'📍 কোনা যোগ':'⏸ থামান';
+ $('hint').innerHTML=mode==='corner'
+  ?'<b>কোনা মোড:</b> জমির প্রতিটা কোনায় দাঁড়িয়ে <b>কোনা যোগ</b> চাপুন। ফোন ৫ সেকেন্ড ধরে কয়েকবার GPS পড়ে গড় নেয়, তাই এটা বেশি নির্ভুল। ক্রমানুযায়ী ঘুরে ঘুরে কোনা নিন।'
+  :'<b>হাঁটা মোড:</b> আইল ধরে আস্তে হাঁটুন, কোনাগুলো নিজে নিজে ধরা হবে। বাঁকা আইলের জন্য ভালো, তবে কোনা মোডের চেয়ে কম নির্ভুল।'}
+function startTrack(){
+ if(!navigator.geolocation){alert('এই ফোনে GPS নাই');return}
+ if(pts.length&&!confirm('আগের মাপ মুছে নতুন করে শুরু করবো?'))return;
+ clearAll(false);tracking=true;paused=false;
+ if(watchId!==null)navigator.geolocation.clearWatch(watchId);
+ watchId=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+ try{navigator.wakeLock&&navigator.wakeLock.request('screen').then(function(w){wake=w}).catch(function(){})}catch(e){}
+ $('startBtn').innerText='● চলছে';
+ speak(mode==='corner'?'মাপ শুরু হইছে, প্রথম কোনায় দাঁড়িয়ে কোনা যোগ চাপুন':'মাপ শুরু হইছে, আস্তে আস্তে আইল ধরে হাঁটুন')}
+function midAction(){mode==='corner'?addCorner():pauseTrack()}
+function pauseTrack(){
+ if(!tracking)return;paused=!paused;$('midBtn').innerText=paused?'▶ চালু করুন':'⏸ থামান';
+ speak(paused?'মাপ থামানো হইছে':'আবার মাপ শুরু হইছে')}
+function addCorner(){
+ if(!tracking){alert('আগে ▶ শুরু চাপুন');return}
+ if(busy)return;busy=true;var t0=Date.now();
+ $('midBtn').innerText='⏳ মাপা হচ্ছে...';
+ setTimeout(function(){
+  busy=false;$('midBtn').innerText='📍 কোনা যোগ';
+  var s=buf.filter(function(b){return b.t>=t0-1500});
+  if(s.length<2){alert('GPS সিগনাল পাওয়া যায় নাই। খোলা জায়গায় দাঁড়িয়ে আবার চেষ্টা করুন।');return}
+  s.sort(function(a,b){return a.acc-b.acc});s=s.slice(0,Math.max(3,Math.ceil(s.length*.7)));
+  var W=0,la=0,lo=0,acc=0;
+  s.forEach(function(b){var w=1/(b.acc*b.acc);W+=w;la+=b.la*w;lo+=b.lo*w;acc+=b.acc*w});
+  pts.push([la/W,lo/W,acc/W]);buzz();render();
+  if(hasMap&&pts.length===1)map.setView([la/W,lo/W],19);
+  speak('কোনা '+bn(pts.length)+' নেওয়া হইছে')},5000)}
+function stopWatch(){
+ tracking=false;if(watchId!==null){navigator.geolocation.clearWatch(watchId);watchId=null}
+ try{wake&&wake.release();wake=null}catch(e){}$('startBtn').innerText='▶ শুরু'}
+function finish(){
+ if(pts.length<3){alert('কমপক্ষে ৩টা কোনা লাগবে');return}
+ stopWatch();render();
+ if(hasMap){var b=L.latLngBounds(pts.map(function(p){return[p[0],p[1]]}));map.fitBounds(b,{padding:[40,40],maxZoom:19})}
+ var t='মাপ শেষ হইছে, মোট জমি '+$('main').innerText;speak(t)}
+function undoLast(){if(!pts.length)return;pts.pop();render();speak('শেষ কোনা মুছে দেওয়া হইছে')}
+function clearAll(ask){
+ if(ask!==false&&pts.length&&!confirm('সব মুছে ফেলবো?'))return;
+ pts=[];if(tracking)stopWatch();render()}
+
+/* ---------- সেভ ও শেয়ার ---------- */
+function loadSaves(){try{return JSON.parse(ls('jm_saves')||'[]')}catch(e){return[]}}
+function saveCur(){
+ var m=measure();if(!m){alert('আগে মাপ শেষ করুন');return}
+ var name=prompt('এই মাপের নাম দিন (যেমন: উত্তরের ক্ষেত)',''),a=loadSaves();
+ if(name===null)return;
+ a.unshift({n:name||'নামহীন',d:new Date().toLocaleDateString('bn-BD'),sh:m.a*SQFT/435.6,pts:pts});
+ ls('jm_saves',JSON.stringify(a.slice(0,50)));alert('সেভ হইছে ✅');showSaved()}
+function toggleSaved(){var e=$('saved');if(e.style.display==='none'){showSaved();e.style.display='block'}else e.style.display='none'}
+function showSaved(){
+ var a=loadSaves(),h='<div class="lbl">সেভ করা মাপ</div>';
+ if(!a.length)h+='<div class="item"><span>এখনো কিছু সেভ করা নাই</span></div>';
+ a.forEach(function(s,i){h+='<div class="item"><span><b>'+esc(s.n)+'</b><br>'+esc(s.d)+' • '+bn(s.sh,2)+' শতাংশ</span><button class="b" onclick="openSave('+i+')">দেখুন</button><button class="r" onclick="delSave('+i+')">✕</button></div>'});
+ $('saved').innerHTML=h}
+function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function openSave(i){var s=loadSaves()[i];if(!s)return;stopWatch();pts=s.pts;render();
+ if(hasMap){map.fitBounds(L.latLngBounds(pts.map(function(p){return[p[0],p[1]]})),{padding:[40,40],maxZoom:19})}}
+function delSave(i){if(!confirm('মুছে ফেলবো?'))return;var a=loadSaves();a.splice(i,1);ls('jm_saves',JSON.stringify(a));showSaved()}
+function shareResult(){
+ var m=measure();if(!m){alert('আগে মাপ শেষ করুন');return}
+ var t='📍 জমির মাপ\nমোট: '+$('main').innerText+'\nকাঠা: '+$('katha').innerText+'\nবিঘা: '+$('bigha').innerText+'\nবর্গফুট: '+$('sqft').innerText+'\nপরিসীমা: '+$('perFt').innerText+' ফুট ('+$('perHat').innerText+' হাত)\n\n- Jomi Map দিয়ে মাপা (GPS অনুযায়ী আনুমানিক)';
+ if(navigator.share){navigator.share({text:t}).catch(function(){})}
+ else window.open('https://wa.me/?text='+encodeURIComponent(t))}
+function setUnit(u){unit=u;ls('jm_unit',u);render()}
+
+unit=ls('jm_unit')||'std';$('unitSel').value=unit;
+hint();render();
+</script>
+</body>
+</html>
